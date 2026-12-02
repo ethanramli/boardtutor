@@ -63,8 +63,8 @@ For a package run `npm run tauri -- build --bundles app -- --locked` on macOS; r
 
 ## Project map
 
-- [`src/`](src) is the window you see. [`main.tsx`](src/main.tsx) runs the board and saving, [`Boards.tsx`](src/Boards.tsx) is the boards menu, [`boardTools.ts`](src/boardTools.ts) carries out Claude's look, draw and erase requests, and [`Terminal.tsx`](src/Terminal.tsx) is the terminal pane.
-- [`src-tauri/`](src-tauri) is the Rust backend. [`main.rs`](src-tauri/src/main.rs) saves boards and sets up `Documents/boardtutor`, [`board_tools.rs`](src-tauri/src/board_tools.rs) is the local server that gives Claude Code its board tools, and [`terminal.rs`](src-tauri/src/terminal.rs) runs the shell in the terminal pane.
+- [`src/`](src/README.md) holds the board, board menu, drawing tools and terminal pane.
+- [`src-tauri/`](src-tauri/README.md) holds board storage, the local server for Claude's tools, and the shell.
 - [`.github/workflows/desktop.yml`](.github/workflows/desktop.yml) builds the downloadable previews for macOS, Windows and Linux.
 - [`.agents/skills/`](.agents/skills) holds the agent skills used to build this project, such as [Ponytail](.agents/skills/ponytail/SKILL.md) for code changes.
 
