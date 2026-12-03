@@ -1,15 +1,16 @@
 import { CaptureUpdateAction, convertToExcalidrawElements, exportToCanvas, newElementWith, restoreElements } from "@excalidraw/excalidraw";
-import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import type { ExcalidrawElement, ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import { invoke } from "@tauri-apps/api/core";
 import type { BoardAPI } from "./board";
 import type { DataURL } from "@excalidraw/excalidraw/types";
 import type { FileId } from "@excalidraw/excalidraw/element/types";
+import { compileFunction, prettyMath } from "./math";
 
 // Answers Claude's board tools. Items are kept short on purpose: every character
 // Claude reads or writes costs tokens, so the page fills in Excalidraw's details.
 type Item = {
   kind: string; x?: number; y?: number; width?: number; height?: number;
-  text?: string; size?: number; points?: number[][]; color?: string;
+  text?: string; size?: number; points?: number[][]; color?: string; range?: number[];
 };
 
 const TUTOR_RED = "#e03131";
@@ -42,6 +43,7 @@ export async function lookAtBoard(api: BoardAPI, name: string, withPicture: bool
     const where = `at ${round(e.x)},${round(e.y)} size ${round(e.width)}x${round(e.height)}`;
     if (e.type === "text") return `${e.id} text ${JSON.stringify(e.text)} ${where}`;
     if (e.type === "freedraw") return `${e.id} pencil ${where}`;
+    if (e.link === WIDGET_LINK) return `${e.id} widget ${JSON.stringify(e.customData?.title ?? "")} ${where}`;
     return `${e.id} ${e.type} ${where}`;
   });
   let text = `Board: ${name}\nVisible area: ${view}\n${lines.length ? lines.join("\n") : "(empty)"}`;
@@ -54,6 +56,49 @@ export async function lookAtBoard(api: BoardAPI, name: string, withPicture: bool
   return { text, image };
 }
 
+const AXES = "#1e1e1e";
+const CURVES = ["#1971c2", "#2f9e44", "#f08c00", "#9c36b5"];
+
+// Axes and curves for "y = f(x)", made of ordinary lines so the student can mark them up.
+function graph(item: Item, color: string) {
+  const { x = 0, y = 0, width = 400, height = 300 } = item;
+  const [xmin, xmax, ymin, ymax] = item.range?.length === 4 ? item.range : [-10, 10, -10, 10];
+  if (!(xmin < xmax && ymin < ymax)) throw new Error("range must be [xmin, xmax, ymin, ymax] with min < max");
+  const sx = (value: number) => x + (value - xmin) / (xmax - xmin) * width;
+  const sy = (value: number) => y + (ymax - value) / (ymax - ymin) * height;
+  const groupIds = [crypto.randomUUID()];
+  const axisX = sy(Math.min(Math.max(0, ymin), ymax));
+  const axisY = sx(Math.min(Math.max(0, xmin), xmax));
+  const label = (text: string, lx: number, ly: number, strokeColor = AXES) =>
+    ({ type: "text" as const, x: lx, y: ly, text: prettyMath(text), fontSize: 14, strokeColor, groupIds });
+  const parts: Parameters<typeof convertToExcalidrawElements>[0] = [
+    { type: "arrow", x, y: axisX, points: [[0, 0], [width, 0]], strokeColor: AXES, strokeWidth: 1, endArrowhead: "arrow", groupIds },
+    { type: "arrow", x: axisY, y: y + height, points: [[0, 0], [0, -height]], strokeColor: AXES, strokeWidth: 1, endArrowhead: "arrow", groupIds },
+    label(String(xmin), x, axisX + 4), label(String(xmax), x + width - 20, axisX + 4),
+    label(String(ymin), axisY + 6, y + height - 18), label(String(ymax), axisY + 6, y),
+  ];
+  (item.text ?? "").split(";").map((part) => part.trim()).filter(Boolean).forEach((expression, index) => {
+    const f = compileFunction(expression);
+    const stroke = index === 0 ? color : CURVES[(index - 1) % CURVES.length];
+    // Breaks the curve where it leaves the box or is undefined, such as tan(x) near pi/2.
+    const runs: [number, number][][] = [[]];
+    for (let step = 0; step <= 200; step += 1) {
+      const vx = xmin + (xmax - xmin) * step / 200;
+      const vy = f(vx);
+      if (Number.isFinite(vy) && vy >= ymin && vy <= ymax) runs[runs.length - 1].push([sx(vx), sy(vy)]);
+      else if (runs[runs.length - 1].length) runs.push([]);
+    }
+    const drawn = runs.filter((run) => run.length > 1);
+    for (const run of drawn) {
+      const [[px, py]] = run;
+      parts.push({ type: "line", x: px, y: py, points: run.map(([rx, ry]) => [rx - px, ry - py] as [number, number]), strokeColor: stroke, groupIds });
+    }
+    const end = drawn.at(-1)?.at(-1);
+    if (end) parts.push(label(`y = ${expression}`, Math.min(end[0] + 6, x + width - 60), end[1] - 20, stroke));
+  });
+  return convertToExcalidrawElements(parts);
+}
+
 function build(item: Item) {
   const color = item.color ?? TUTOR_RED;
   const points = item.points ?? [];
@@ -61,7 +106,7 @@ function build(item: Item) {
   const relative = points.map(([px, py]) => [px - x, py - y] as [number, number]);
   switch (item.kind) {
     case "text":
-      return convertToExcalidrawElements([{ type: "text", x, y, text: item.text ?? "", fontSize: item.size ?? 20, strokeColor: color }]);
+      return convertToExcalidrawElements([{ type: "text", x, y, text: prettyMath(item.text ?? ""), fontSize: item.size ?? 20, strokeColor: color }]);
     case "rectangle":
     case "ellipse":
     case "diamond":
@@ -79,8 +124,10 @@ function build(item: Item) {
         height: Math.max(...relative.map(([, py]) => py)) - Math.min(...relative.map(([, py]) => py)),
         simulatePressure: true, strokeColor: color, strokeWidth: 2,
       } as never], null);
+    case "graph":
+      return graph(item, color);
     default:
-      throw new Error(`Unknown kind "${item.kind}". Use text, pencil, arrow, line, rectangle, ellipse or diamond.`);
+      throw new Error(`Unknown kind "${item.kind}". Use text, pencil, arrow, line, rectangle, ellipse, diamond or graph.`);
   }
 }
 
@@ -185,4 +232,39 @@ export async function placeImage(api: BoardAPI, args: { dataURL: string; mimeTyp
   showCursor(api, x + width, y + height);
   api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), element], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   return `Placed the image at ${round(x)},${round(y)}, size ${round(width)}x${round(height)}. Id: ${element.id}`;
+}
+
+// A widget is a small web page Claude writes (an interactive or 3D diagram). It is
+// stored in the board and shown in a sandboxed frame; see renderEmbeddable in main.tsx.
+export const WIDGET_LINK = "boardtutor-widget";
+
+export function placeWidget(api: BoardAPI, args: { html?: string; title?: string; x?: number; y?: number; width?: number; height?: number }) {
+  if (!args.html) throw new Error("place_widget needs html");
+  const state = api.getAppState();
+  const x = args.x ?? -state.scrollX + 40;
+  const y = args.y ?? -state.scrollY + 40;
+  const width = args.width ?? 480;
+  const height = args.height ?? 360;
+  const [element] = restoreElements([{
+    type: "embeddable", id: crypto.randomUUID(), x, y, width, height, link: WIDGET_LINK,
+    customData: { html: args.html, title: args.title ?? "" }, strokeColor: TUTOR_RED,
+  } as never], null);
+  showCursor(api, x + width, y + height);
+  api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), element], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  return `Placed the widget at ${round(x)},${round(y)}, size ${round(width)}x${round(height)}. Id: ${element.id}`;
+}
+
+// Shows math the student typed (2^2, \Sigma) as written math once they finish editing the text.
+export function prettifyTyping(api: BoardAPI) {
+  const editing = api.getAppState().editingTextElement?.id;
+  const all = api.getSceneElementsIncludingDeleted();
+  const ids = new Set(all.filter((e) => e.type === "text" && !e.isDeleted && e.id !== editing && prettyMath(e.text) !== e.text).map((e) => e.id));
+  if (!ids.size) return;
+  const edited = all.map((e) => ids.has(e.id)
+    ? newElementWith(e as ExcalidrawTextElement, { text: prettyMath((e as ExcalidrawTextElement).text), originalText: prettyMath((e as ExcalidrawTextElement).originalText) })
+    : e);
+  // Restoring the whole scene lets text inside a shape re-measure against its shape; only the changed text is kept.
+  const measured = new Map(restoreElements(edited, null, { refreshDimensions: true }).map((e) => [e.id, e]));
+  // NEVER: undo then goes back to before the typing, not to the "^" version that would convert again.
+  api.updateScene({ elements: edited.map((e) => ids.has(e.id) ? measured.get(e.id) ?? e : e), captureUpdate: CaptureUpdateAction.NEVER });
 }

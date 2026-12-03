@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Excalidraw, MainMenu, getSceneVersion } from "@excalidraw/excalidraw";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { save } from "@tauri-apps/plugin-dialog";
 import { readScene, serializeBoard, type BoardAPI, type BoardData } from "./board";
 import { BoardList, BoardsContext } from "./Boards";
-import { drawOnBoard, eraseFromBoard, lookAtBoard, placeImage } from "./boardTools";
+import { WIDGET_LINK, drawOnBoard, eraseFromBoard, lookAtBoard, placeImage, placeWidget, prettifyTyping } from "./boardTools";
 import { listen } from "@tauri-apps/api/event";
 import { baseName, byName, isInside, joinPath, movedPath, parentOf, targetFolder, uniquePath, type Entry } from "./tree";
 import { TerminalPane } from "./Terminal";
@@ -20,6 +20,8 @@ window.EXCALIDRAW_ASSET_PATH = new URL("./", window.location.href).href;
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const shortcut = /Mac/i.test(navigator.platform) ? "⌘⇧" : "Ctrl+Shift+";
+// The backend serves widgets from their own origin with no network access (see main.rs).
+const widgetPage = convertFileSrc("widget", "widget");
 
 function TerminalIcon() {
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -89,6 +91,7 @@ function App() {
   function changed() {
     const current = api.current;
     if (!current || !initial) return;
+    prettifyTyping(current);
     const appState = current.getAppState();
     const signature = JSON.stringify([
       getSceneVersion(current.getSceneElementsIncludingDeleted()),
@@ -224,6 +227,7 @@ function App() {
           return lookAtBoard(board, currentRef.current ?? "", payload.args?.picture === true);
         }
         if (payload.name === "draw_on_board") return { text: await drawOnBoard(board, payload.args?.items as never), image: null };
+        if (payload.name === "place_widget") return { text: placeWidget(board, payload.args ?? {}), image: null };
         if (payload.name === "place_image") return { text: await placeImage(board, payload.args as never), image: null };
         if (payload.name === "erase_from_board") return { text: await eraseFromBoard(board, payload.args?.ids as never), image: null };
         throw new Error(`Unknown tool ${payload.name}`);
@@ -272,6 +276,13 @@ function App() {
           doneRenaming: () => setRenaming(null),
         }}><Excalidraw key={boardKey} excalidrawAPI={(value) => { api.current = value; }} initialData={initial.data}
           onChange={changed}
+          validateEmbeddable={(link) => link === WIDGET_LINK || undefined}
+          renderEmbeddable={(element) => {
+            const html = (element.customData as { html?: string } | undefined)?.html;
+            if (element.link !== WIDGET_LINK || !html) return null;
+            const src = `${widgetPage}#${encodeURIComponent(html)}`;
+            return <iframe key={src} className="excalidraw__embeddable" src={src} sandbox="allow-scripts" title={(element.customData?.title as string) || "Diagram"} />;
+          }}
           UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false } }}
           renderTopRightUI={() => <button type="button" aria-label="Open terminal"
             title={`Open terminal (${shortcut}T)`} onClick={() => run(openTerminal)}><TerminalIcon /></button>}>

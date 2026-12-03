@@ -28,16 +28,17 @@ fn tools() -> Value {
         },
         {
             "name": "draw_on_board",
-            "description": "Add text and drawings to the student's open whiteboard. Coordinates are board coordinates, as given by look_at_board. Default color is red.",
+            "description": "Add text and drawings to the student's open whiteboard. Coordinates are board coordinates, as given by look_at_board. Default color is red. Text shows math as written: 2^2 becomes 2², x_1 becomes x₁, \\Sigma \\pi \\sqrt \\int \\infty \\theta become symbols, and <= >= != -> become ≤ ≥ ≠ →. A graph item plots y = f(x) with axes inside the box at x,y (width and height default 400x300).",
             "inputSchema": {
                 "type": "object",
                 "properties": {"items": {"type": "array", "items": {
                     "type": "object",
                     "properties": {
-                        "kind": {"enum": ["text", "pencil", "arrow", "line", "rectangle", "ellipse", "diamond"]},
+                        "kind": {"enum": ["text", "pencil", "arrow", "line", "rectangle", "ellipse", "diamond", "graph"]},
                         "x": {"type": "number"}, "y": {"type": "number"},
                         "width": {"type": "number"}, "height": {"type": "number"},
-                        "text": {"type": "string"},
+                        "text": {"type": "string", "description": "The words to write, or for a graph the functions of x separated by ; such as \"x^2 - 3; 2*sin(x)\". Write 2*x, not 2x, and -(x^2), not -x^2; log is base 10 and ln is natural."},
+                        "range": {"type": "array", "items": {"type": "number"}, "description": "Graph only: [xmin, xmax, ymin, ymax], default [-10, 10, -10, 10]"},
                         "size": {"type": "number", "description": "Font size, default 20"},
                         "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}},
                                    "description": "[[x,y],...] for pencil, arrow and line"},
@@ -55,6 +56,15 @@ fn tools() -> Value {
                 "path": {"type": "string", "description": "Absolute path to the image file"},
                 "x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number"}
             }, "required": ["path"]}
+        },
+        {
+            "name": "place_widget",
+            "description": "Put an interactive diagram on the student's open whiteboard: a self-contained HTML page with inline <script> and <style> (canvas, SVG, sliders, draggable points, or a 3D view drawn with canvas or WebGL that the student can rotate with the mouse). It has no network access, so it cannot load libraries or images from the web. The student clicks it to interact. Default size 480x360.",
+            "inputSchema": {"type": "object", "properties": {
+                "html": {"type": "string"},
+                "title": {"type": "string", "description": "Short name, shown by look_at_board"},
+                "x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number"}, "height": {"type": "number"}
+            }, "required": ["html"]}
         },
         {
             "name": "erase_from_board",

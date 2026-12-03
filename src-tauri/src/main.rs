@@ -288,6 +288,7 @@ const TUTOR_GUIDE: &str = "# Board Tutor
 You are tutoring the student who uses the Board Tutor whiteboard app. This folder is your workspace.
 
 - To see or mark the student's open board, call `look_at_board` first (add picture=true to read handwriting), then `draw_on_board`, `place_image` (for an image file, such as a cropped exam question) or `erase_from_board`. You do not need to list folders or run commands to find the board. Do not read or edit the .excalidraw files directly; they are large and the app saves over them.
+- For math, write it the usual way in text (2^2, x_1, \\Sigma, \\pi, <=) and the board shows it as written math. Plot functions with a `graph` item in `draw_on_board`. For a diagram the student should play with (sliders, dragging, a 3D shape to rotate), use `place_widget` with a small self-contained HTML page.
 - `whiteboards/` holds the student's boards, one file per board, in folders the student makes.
 - `memory/` holds notes about the student: how they like to be taught (tone, pacing) and subject habits (for example, what to graph in math or draw in physics). Read it before teaching. When the student tells you a preference, add or update a note. Keep one topic per file.
 - `skills/` holds teaching skills you can follow. Read the ones that fit the subject.
@@ -322,9 +323,23 @@ fn set_up_tutor_dir(root: &Path) -> Result<()> {
     Ok(())
 }
 
+// Widgets (place_widget) are pages Claude writes. They are served from this
+// origin, apart from the app, with no network access, so a widget can draw and
+// run scripts but cannot reach the app or send anything off the computer. The
+// page carries the widget's HTML in its #fragment and writes it into itself.
+const WIDGET_PAGE: &str = "<!doctype html><meta charset=\"utf-8\"><script>document.open();document.write(decodeURIComponent(location.hash.slice(1)));document.close();</script>";
+const WIDGET_CSP: &str = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src blob:";
+
 fn main() {
     let builder = tauri::Builder::default();
     builder
+        .register_uri_scheme_protocol("widget", |_context, _request| {
+            tauri::http::Response::builder()
+                .header("Content-Type", "text/html; charset=utf-8")
+                .header("Content-Security-Policy", WIDGET_CSP)
+                .body(WIDGET_PAGE.as_bytes().to_vec())
+                .unwrap_or_default()
+        })
         // A second copy would fight the first over .mcp.json, so focus the first instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
