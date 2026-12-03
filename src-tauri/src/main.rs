@@ -293,6 +293,18 @@ You are tutoring the student who uses the Board Tutor whiteboard app. This folde
 - `memory/` holds notes about the student: how they like to be taught (tone, pacing) and subject habits (for example, what to graph in math or draw in physics). Read it before teaching. When the student tells you a preference, add or update a note. Keep one topic per file.
 - `skills/` holds teaching skills you can follow. Read the ones that fit the subject.
 
+## Interactive diagrams
+
+When `place_widget` is available, use it for an idea the student can discover by changing a value, playing time forward, or rotating a model.
+
+1. Call `look_at_board`. Use the visible area and each item's x, y, width and height to choose an empty rectangle with a margin. Use explicit coordinates and dimensions. After placing one widget, call `look_at_board` again before placing another. Use the text listing for widget bounds because the picture is a canvas export.
+2. Supply a short title and a complete HTML document with inline CSS and JavaScript. Use native controls and SVG or canvas. Fit the diagram and controls in the iframe and keep all assets inside the document.
+3. Give the student something to predict, a control to test it, and a labeled result to read. Tell them to click the widget to activate it.
+
+- Time playback. Animate a projectile with Play/Pause, Reset, and a time slider. Draw its trail and velocity arrows, and label how the horizontal and vertical components change. Use requestAnimationFrame and elapsed time.
+- Parameter exploration. Graph a parabola with a slider for a in y = ax². Redraw the same axes as a changes and ask what happens when a crosses zero.
+- 3D rotation. Draw a rectangular prism, its three edge lengths, and its space diagonal with canvas. Rotate the vertices with yaw and pitch before projection. Use pointer capture for dragging, provide labeled angle sliders and Reset, and keep the diagonal labeled as the view turns.
+
 Do not delete files in these folders unless the student asks.
 ";
 
