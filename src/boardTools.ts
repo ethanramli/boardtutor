@@ -2,6 +2,7 @@ import { CaptureUpdateAction, convertToExcalidrawElements, exportToCanvas, newEl
 import type { ExcalidrawElement, ExcalidrawTextElement } from "@excalidraw/excalidraw/element/types";
 import { invoke } from "@tauri-apps/api/core";
 import type { BoardAPI } from "./board";
+import { formatExponents } from "./exponents";
 import type { DataURL } from "@excalidraw/excalidraw/types";
 import type { FileId } from "@excalidraw/excalidraw/element/types";
 import { compileFunction, prettyMath } from "./math";
@@ -106,7 +107,7 @@ function build(item: Item) {
   const relative = points.map(([px, py]) => [px - x, py - y] as [number, number]);
   switch (item.kind) {
     case "text":
-      return convertToExcalidrawElements([{ type: "text", x, y, text: prettyMath(item.text ?? ""), fontSize: item.size ?? 20, strokeColor: color }]);
+      return convertToExcalidrawElements([{ type: "text", x, y, text: prettyMath(formatExponents(item.text ?? "")), fontSize: item.size ?? 20, strokeColor: color }]);
     case "rectangle":
     case "ellipse":
     case "diamond":
